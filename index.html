@@ -199,7 +199,10 @@
 <div id="popup"><span class="close" id="popupClose">✕</span><div id="popupContent"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/ol@v10.4.0/dist/ol.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.1.0/turf.min.js"></script>
+<script type="module">
+  import * as turf from 'https://cdn.jsdelivr.net/npm/@turf/turf@7.1.0/+esm';
+  window.turf = turf;
+</script>
 <script>
 'use strict';
 
@@ -498,7 +501,7 @@ function addWfsLayer(url, typeName, title) {
     url: (extent) => base +
       '?service=WFS&version=2.0.0&request=GetFeature' +
       '&typeNames=' + encodeURIComponent(typeName) +
-      '&outputFormat=application/json' +
+      '&outputFormat=geojson' +
       '&srsName=EPSG:3857' +
       '&count=2000' +
       '&bbox=' + extent.join(',') + ',EPSG:3857',
@@ -596,6 +599,7 @@ document.getElementById('joinRel').onchange = () => {
 };
 
 document.getElementById('joinBtn').onclick = () => {
+  if (typeof turf === 'undefined') { msg(document.getElementById('joinMsg'), 'Turf-Bibliothek wurde nicht geladen – Join nicht möglich.', true); return; }
   const a = registry.find(l => l.id === parseInt(document.getElementById('joinA').value, 10));
   const b = registry.find(l => l.id === parseInt(document.getElementById('joinB').value, 10));
   const msgEl = document.getElementById('joinMsg');
