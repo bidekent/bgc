@@ -49,6 +49,11 @@
   .layer-item.drop-after { box-shadow: 0 2px 0 var(--accent); }
   #map { flex: 1; height: 100vh; }
   .ol-zoom { top: auto !important; bottom: 16px; left: 16px; right: auto !important; }
+  #errBox {
+    display: none; position: fixed; bottom: 12px; right: 12px; z-index: 100;
+    background: #3a1e1e; border: 1px solid var(--danger); color: #f0c0c0;
+    border-radius: 8px; padding: 8px 12px; font-size: .8rem; max-width: 380px;
+  }
   details { background: var(--card2); border: 1px solid #3c3660; border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
   details summary { cursor: pointer; font-weight: 600; font-size: .95rem; }
   details .body { margin-top: 10px; }
@@ -197,6 +202,7 @@
 
 <button id="sidebarToggle" title="Menü ein-/ausblenden">☰</button>
 <div id="map"></div>
+<div id="errBox"></div>
 <div id="popup"><span class="close" id="popupClose">✕</span><div id="popupContent"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/ol@v10.4.0/dist/ol.js"></script>
@@ -240,6 +246,17 @@ const map = new ol.Map({
     zoom: 11
   })
 });
+
+const zoomEl = document.querySelector('.ol-zoom');
+if (zoomEl) zoomEl.style.cssText = 'top:auto;bottom:16px;left:16px;right:auto;';
+
+const errBox = document.getElementById('errBox');
+function showError(text) {
+  errBox.style.display = 'block';
+  errBox.textContent = 'Fehler: ' + text;
+}
+window.addEventListener('error', (e) => showError(e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'));
+window.addEventListener('unhandledrejection', (e) => showError('Promise-Fehler: ' + (e.reason && e.reason.message || e.reason)));
 
 const popupEl = document.getElementById('popup');
 const popupContent = document.getElementById('popupContent');
@@ -491,6 +508,10 @@ function addWmsLayer(url, layerName, title) {
     params: { LAYERS: layerName, TILED: true },
     serverType: 'geoserver'
   });
+  let tileErrShown = false;
+  src.on('tileloaderror', () => {
+    if (!tileErrShown) { tileErrShown = true; showError('WMS-Kacheln konnten nicht geladen werden: ' + (title || layerName) + ' (URL/CORS/Layername prüfen)'); }
+  });
   const olLayer = new ol.layer.Tile({ source: src });
   addRegistryEntry({ kind: 'wms', name: title || layerName, url, layerName, source: src, olLayer });
 }
@@ -516,7 +537,18 @@ function addWfsLayer(url, typeName, title) {
       image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: '#6ea8fe' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1 }) })
     })
   });
-  addRegistryEntry({ kind: 'wfs', name: title || typeName, url, typeName, source, olLayer });
+  const entry = { kind: 'wfs', name: title || typeName, url, typeName, source, olLayer, fitted: false };
+  source.on('featuresloadend', () => {
+    const fs = source.getFeatures();
+    if (!entry.fitted && fs.length > 0) {
+      entry.fitted = true;
+      const ext = ol.extent.createEmpty();
+      fs.forEach(f => { const g = f.getGeometry(); if (g) ol.extent.extend(ext, g.getExtent()); });
+      map.getView().fit(ext, { padding: [40, 40, 40, 40], maxZoom: 14, duration: 400 });
+    }
+  });
+  source.on('featuresloaderror', () => showError('WFS-Features konnten nicht geladen werden: ' + (title || typeName)));
+  addRegistryEntry(entry);
 }
 
 document.getElementById('loadCapBtn').onclick = () => {
