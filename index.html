@@ -29,7 +29,24 @@
     width: 360px; min-width: 360px; height: 100vh; overflow-y: auto;
     background: var(--card); border-right: 1px solid #332e4a; padding: 16px;
   }
-  #sidebar h1 { font-size: 1.15rem; margin-bottom: 12px; }
+  #sidebar h1 { font-size: 1.15rem; margin-bottom: 0; }
+  #sidebar .side-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  #collapseBtn {
+    background: none; border: 1px solid #3c3660; color: var(--muted);
+    border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: .95rem;
+  }
+  #collapseBtn:hover { color: var(--accent); border-color: var(--accent); }
+  #sidebarToggle {
+    position: fixed; top: 10px; left: 372px; z-index: 30;
+    background: var(--card); color: var(--text); border: 1px solid #3c3660;
+    border-radius: 8px; width: 34px; height: 34px; font-size: 1rem; cursor: pointer;
+  }
+  #sidebarToggle:hover { border-color: var(--accent); color: var(--accent); }
+  body.collapsed #sidebar { width: 0; min-width: 0; padding: 0; border-right: none; overflow: hidden; }
+  body.collapsed #sidebarToggle { left: 10px; }
+  .layer-item.dragging { opacity: .4; }
+  .layer-item.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+  .layer-item.drop-after { box-shadow: 0 2px 0 var(--accent); }
   #map { flex: 1; height: 100vh; }
   details { background: var(--card2); border: 1px solid #3c3660; border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
   details summary { cursor: pointer; font-weight: 600; font-size: .95rem; }
@@ -89,7 +106,7 @@
 </head>
 <body>
 <div id="sidebar">
-  <h1>🗺️ Geo-Verknüpfungstool</h1>
+  <div class="side-head"><h1>🗺️ Geo-Verknüpfungstool</h1><button id="collapseBtn" title="Menü einklappen">«</button></div>
 
   <details open>
     <summary>🔍 Suche</summary>
@@ -112,6 +129,7 @@
   <details open>
     <summary>🗂️ Layer</summary>
     <div class="body">
+      <div style="color:var(--muted);font-size:.78rem;margin-bottom:8px">Reihenfolge per Drag &amp; Drop oder ▲▼ ändern, Transparenz per Slider. Oben = vorne.</div>
       <div id="layerList"></div>
       <h3 class="sub">Katalog (voreingestellt)</h3>
       <div id="catalog"></div>
@@ -176,6 +194,7 @@
   </details>
 </div>
 
+<button id="sidebarToggle" title="Menü ein-/ausblenden">☰</button>
 <div id="map"></div>
 <div id="popup"><span class="close" id="popupClose">✕</span><div id="popupContent"></div></div>
 
@@ -298,18 +317,62 @@ function renderLayerList() {
     up.onclick = () => moveLayer(l, 1);
     down.onclick = () => moveLayer(l, -1);
     del.onclick = () => removeLayer(l.id);
+    div.draggable = true;
+    div.ondragstart = (e) => { e.dataTransfer.setData('text/plain', l.id); div.classList.add('dragging'); };
+    div.ondragend = () => {
+      div.classList.remove('dragging');
+      el.querySelectorAll('.layer-item').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+    };
+    div.ondragover = (e) => {
+      e.preventDefault();
+      const r = div.getBoundingClientRect();
+      const before = e.clientY < r.top + r.height / 2;
+      div.classList.toggle('drop-before', before);
+      div.classList.toggle('drop-after', !before);
+    };
+    div.ondragleave = () => div.classList.remove('drop-before', 'drop-after');
+    div.ondrop = (e) => {
+      e.preventDefault();
+      const srcId = parseInt(e.dataTransfer.getData('text/plain'), 10);
+      const r = div.getBoundingClientRect();
+      reorderLayers(srcId, l.id, e.clientY < r.top + r.height / 2);
+    };
     el.appendChild(div);
   });
 }
 
-function moveLayer(entry, dir) {
-  const layers = map.getLayers().getArray();
-  const idx = layers.indexOf(entry.olLayer);
-  const j = idx + dir;
-  if (j <= 1 || j >= layers.length - 1) return;
-  map.getLayers().removeAt(idx);
-  map.getLayers().insertAt(j, entry.olLayer);
+function applyLayerOrder() {
+  registry.forEach(l => map.removeLayer(l.olLayer));
+  registry.forEach(l => map.addLayer(l.olLayer));
 }
+
+function moveLayer(entry, dir) {
+  const i = registry.indexOf(entry);
+  const j = i + dir;
+  if (j < 0 || j >= registry.length) return;
+  registry.splice(i, 1);
+  registry.splice(j, 0, entry);
+  applyLayerOrder();
+  renderLayerList();
+}
+
+function reorderLayers(srcId, targetId, before) {
+  const from = registry.findIndex(l => l.id === srcId);
+  if (from < 0 || from === registry.findIndex(l => l.id === targetId)) return;
+  const entry = registry.splice(from, 1)[0];
+  let insertAt = registry.findIndex(l => l.id === targetId);
+  if (!before) insertAt += 1;
+  registry.splice(insertAt, 0, entry);
+  applyLayerOrder();
+  renderLayerList();
+}
+
+function toggleSidebar() {
+  document.body.classList.toggle('collapsed');
+  setTimeout(() => map.updateSize(), 250);
+}
+document.getElementById('sidebarToggle').onclick = toggleSidebar;
+document.getElementById('collapseBtn').onclick = toggleSidebar;
 
 function renderJoinSelects() {
   const vec = registry.filter(l => l.kind === 'wfs');
